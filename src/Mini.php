@@ -394,7 +394,7 @@ final class Mini implements ContainerInterface {
 
         $this->services[$id] = [
             'factory' => $factory, 'lifetime' => $lifetime,
-            'max' => $maxInstances, 'timeout' => $timeout, 'live' => $maxInstances !== null ? new WeakMap() : null,
+            'max' => $maxInstances, 'timeout' => $timeout, 'live' => $maxInstances !== null ? new WeakMap() : null, 'pending' => 0,
         ];
     }
 
@@ -412,7 +412,10 @@ final class Mini implements ContainerInterface {
         $max = $service['max'];
         $async = null;
         $deadline = null;
-        while (\count($live) >= $max) {
+        // Slots reserved by factories still running count as taken: a factory may suspend
+        // (new PDO connects cooperatively under phasync), and others must not overshoot meanwhile.
+        $taken = fn(): int => \count($live) + $this->services[$id]['pending'];
+        while ($taken() >= $max) {
             if ($async === null) {
                 $async = $this->tryAsync();
                 if ($async === null) {
@@ -424,7 +427,7 @@ final class Mini implements ContainerInterface {
             }
             // Instances held in cycles only free on GC
             \gc_collect_cycles();
-            if (\count($live) < $max) {
+            if ($taken() < $max) {
                 break;
             }
             if (\microtime(true) >= $deadline) {
@@ -434,7 +437,12 @@ final class Mini implements ContainerInterface {
             }
             $async->sleep(0.005);
         }
-        $instance = $factory();
+        $this->services[$id]['pending']++;
+        try {
+            $instance = $factory();
+        } finally {
+            $this->services[$id]['pending']--;
+        }
         if (\is_object($instance)) {
             $live[$instance] = true;
         }

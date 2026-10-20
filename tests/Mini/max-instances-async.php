@@ -44,6 +44,13 @@ $mini->addService('test.pooled', Lifetime::Scoped, function () use (&$live, &$pe
     $peak = max($peak, $live);
     return $o;
 }, 20);
+$slive = 0; $speak = 0;
+$mini->addService('test.suspending', Lifetime::Scoped, function () use (&$slive, &$speak) {
+    \phasync::sleep(0.01);   // like new PDO() connecting cooperatively: other scopes run meanwhile
+    $o = new class($slive) { function __construct(private int &$live) { $this->live++; } function __destruct() { $this->live--; } };
+    $speak = max($speak, $slive);
+    return $o;
+}, 5);
 $mini->addService('test.tight', Lifetime::Scoped, fn() => new stdClass(), 1, 0.1);
 \mini\bootstrap();
 
@@ -63,6 +70,23 @@ $done = 0;
 assert_eq(25, $done);
 assert_true($peak <= 20, "peak was $peak");
 echo "✓ 25 scopes complete with max 20 live (peak $peak)\n";
+
+$sdone = 0;
+\phasync::run(function () use ($mini, &$sdone, $scopes) {
+    $fibers = [];
+    for ($i = 0; $i < 12; $i++) {
+        $fibers[] = \phasync::go(function () use ($mini, &$sdone, $scopes) {
+            $mini->get('test.suspending');
+            \phasync::sleep(0.02);
+            $sdone++;
+            unset($scopes[Fiber::getCurrent()]);
+        });
+    }
+    foreach ($fibers as $f) \phasync::await($f);
+});
+assert_eq(12, $sdone);
+assert_true($speak <= 5, "peak with suspending factory was $speak");
+echo "✓ a suspending factory never overshoots the limit (peak $speak of 5)\n";
 
 $caught = null;
 \phasync::run(function () use ($mini, &$caught) {
