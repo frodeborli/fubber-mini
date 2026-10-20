@@ -186,6 +186,8 @@ final class Mini implements ContainerInterface {
      */
     private array $services = [];
 
+    private ?Closure $scopeResolver = null;
+
     public function __construct() {
         if (self::$mini !== null) {
             throw new RuntimeException("Can't have two Mini instances");
@@ -210,20 +212,37 @@ final class Mini implements ContainerInterface {
     }
 
     /**
-     * An object that uniquely identifies the current request scope.
+     * An object that uniquely identifies the current scope.
+     *
+     * "Scope" here means the same as in the Scope RFC (\\Scope): the unit of lifetime that
+     * Scoped services belong to. In Mini a scope is typically one request.
      * This function is intended to be used for caching in WeakMap, instances
      * that are request specific and should survive for the duration
      * of the request only.
      *
      * Returns:
-     * - Current Fiber if in fiber context (Swerve, ReactPHP, RoadRunner)
+     * - The current \Scope when the runtime provides one (ext-scope, or the fiber-interop/scope
+     *   polyfill a runtime such as phasync/Swerve installs). Mini does not depend on it; it is used
+     *   when present. A request's Scope follows it into every fiber the request starts.
+     * - Current Fiber if in fiber context without a request Scope (Swoole, ReactPHP, RoadRunner)
      * - $this if in traditional PHP-FPM request (after bootstrap() called)
      *
      * @return object
      * @throws \LogicException If called in Bootstrap phase (before mini\bootstrap())
      */
-    public function getRequestScope(): object {
+    public function getScope(): object {
+        if ($this->scopeResolver !== null) {
+            return ($this->scopeResolver)();
+        }
         $fiber = Fiber::getCurrent();
+        if (\class_exists(\Scope::class)) {
+            $scope = \Scope::getCurrent();
+            // A request runs in its own Scope. The root scope inside a fiber means the runtime
+            // does not scope its requests, so fall back to the fiber below.
+            if ($scope !== \Scope::getRootScope()) {
+                return $scope;
+            }
+        }
         if ($fiber !== null) {
             return $fiber;
         }
@@ -237,6 +256,30 @@ final class Mini implements ContainerInterface {
         }
 
         return $this;
+    }
+
+    /**
+     * @deprecated Use getScope()
+     */
+    public function getRequestScope(): object {
+        return $this->getScope();
+    }
+
+    /**
+     * Replace the default scope resolver (see getScope()).
+     *
+     * The closure must return the identity object of the current scope; Scoped services are
+     * cached per returned object (in a WeakMap), so the object should be collectable when the
+     * scope ends. Can only be called in Bootstrap phase.
+     *
+     * @param \Closure():object $resolver
+     * @throws \LogicException If called outside Bootstrap phase
+     */
+    public function setScopeResolver(Closure $resolver): void {
+        if ($this->phase->getCurrentState() !== Phase::Bootstrap) {
+            throw new \LogicException("The scope resolver can only be set during Bootstrap phase (before mini\\bootstrap())");
+        }
+        $this->scopeResolver = $resolver;
     }
 
     /**
@@ -302,8 +345,8 @@ final class Mini implements ContainerInterface {
      *
      * @return object
      */
-    private function getRequestScopeCache(): object {
-        $scope = $this->getRequestScope();
+    private function getScopeCache(): object {
+        $scope = $this->getScope();
         if (!isset($this->instanceCache[$scope])) {
             $this->instanceCache[$scope] = new \stdClass();
         }
@@ -319,9 +362,15 @@ final class Mini implements ContainerInterface {
      * @param string $id Service identifier (typically class name)
      * @param Lifetime $lifetime Service lifetime (Singleton, Scoped, or Transient)
      * @param Closure $factory Factory function that creates the service instance
-     * @throws \LogicException If called in Request phase or if service already registered
+     * @param int|null $maxInstances Limit on simultaneously live instances (Scoped/Transient only).
+     *        When reached, get() waits (async runtime required) until an instance is freed, then
+     *        throws ServiceUnavailableException after $timeout seconds. Without an async runtime
+     *        it throws immediately. Instances held in cycles are freed by gc_collect_cycles().
+     * @param float $timeout Seconds to wait for a free slot
+     * @throws \LogicException If called in Request phase, if service already registered, or if
+     *         $maxInstances is given for a Singleton
      */
-    public function addService(string $id, Lifetime $lifetime, Closure $factory): void {
+    public function addService(string $id, Lifetime $lifetime, Closure $factory, ?int $maxInstances = null, float $timeout = 30.0): void {
         if ($this->phase->getCurrentState() !== Phase::Bootstrap) {
             throw new \LogicException(
                 "Cannot register services in Request phase. " .
@@ -334,7 +383,70 @@ final class Mini implements ContainerInterface {
             throw new \LogicException("Service already registered: $id");
         }
 
-        $this->services[$id] = ['factory' => $factory, 'lifetime' => $lifetime];
+        if ($maxInstances !== null) {
+            if ($lifetime === Lifetime::Singleton) {
+                throw new \LogicException("maxInstances makes no sense for Singleton service: $id");
+            }
+            if ($maxInstances < 1) {
+                throw new \LogicException("maxInstances must be at least 1 for service: $id");
+            }
+        }
+
+        $this->services[$id] = [
+            'factory' => $factory, 'lifetime' => $lifetime,
+            'max' => $maxInstances, 'timeout' => $timeout, 'live' => $maxInstances !== null ? new WeakMap() : null,
+        ];
+    }
+
+    /**
+     * Create an instance via the factory, first waiting for a free slot if the service has
+     * a maxInstances limit.
+     */
+    private function create(string $id, array $service): mixed {
+        $factory = $service['factory'];
+        if ($service['max'] === null) {
+            return $factory();
+        }
+        /** @var WeakMap $live */
+        $live = $service['live'];
+        $max = $service['max'];
+        $async = null;
+        $deadline = null;
+        while (\count($live) >= $max) {
+            if ($async === null) {
+                $async = $this->tryAsync();
+                if ($async === null) {
+                    throw new Exceptions\ServiceUnavailableException(
+                        "Service '$id' has reached its limit of $max live instances and no async runtime is configured to wait for one to be freed"
+                    );
+                }
+                $deadline = \microtime(true) + $service['timeout'];
+            }
+            // Instances held in cycles only free on GC
+            \gc_collect_cycles();
+            if (\count($live) < $max) {
+                break;
+            }
+            if (\microtime(true) >= $deadline) {
+                throw new Exceptions\ServiceUnavailableException(
+                    "Service '$id' has reached its limit of $max live instances; none was freed within {$service['timeout']} seconds"
+                );
+            }
+            $async->sleep(0.005);
+        }
+        $instance = $factory();
+        if (\is_object($instance)) {
+            $live[$instance] = true;
+        }
+        return $instance;
+    }
+
+    private function tryAsync(): ?Async\AsyncInterface {
+        try {
+            return $this->get(Async\AsyncInterface::class);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -361,7 +473,7 @@ final class Mini implements ContainerInterface {
 
         // Check scoped cache if in Ready phase (scope exists)
         if ($this->phase->getCurrentState() === Phase::Ready) {
-            $scopeObject = $this->getRequestScope();
+            $scopeObject = $this->getScope();
             if ($scopeObject !== $this && $this->instanceCache->offsetExists($scopeObject)) {
                 $scopedCache = $this->instanceCache[$scopeObject];
                 $cacheKey = 'service:' . $id;
@@ -418,7 +530,7 @@ final class Mini implements ContainerInterface {
      *
      * Creates instances based on lifetime:
      * - Singleton: One instance stored in instanceCache[$this]
-     * - Scoped: One instance per request stored in instanceCache[getRequestScope()]
+     * - Scoped: One instance per request stored in instanceCache[getScope()]
      * - Transient: New instance every time
      *
      * @template T
@@ -437,7 +549,7 @@ final class Mini implements ContainerInterface {
 
         // Transient: Always create new instance
         if ($lifetime === Lifetime::Transient) {
-            return $factory();
+            return $this->create($id, $service);
         }
 
         // Singleton: Store in instanceCache[$this]
@@ -460,7 +572,7 @@ final class Mini implements ContainerInterface {
             return $singletonCache->{$id};
         }
 
-        // Scoped: Store in instanceCache[getRequestScope()]
+        // Scoped: Store in instanceCache[getScope()]
         if ($lifetime === Lifetime::Scoped) {
             if ($this->phase->getCurrentState() !== Phase::Ready) {
                 throw new \LogicException(
@@ -469,11 +581,11 @@ final class Mini implements ContainerInterface {
                     "Current phase: " . $this->phase
                 );
             }
-            $scopedCache = $this->getRequestScopeCache();
+            $scopedCache = $this->getScopeCache();
             $cacheKey = 'service:' . $id;
 
             if (!property_exists($scopedCache, $cacheKey)) {
-                $scopedCache->{$cacheKey} = $factory();
+                $scopedCache->{$cacheKey} = $this->create($id, $service);
             }
 
             return $scopedCache->{$cacheKey};

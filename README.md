@@ -39,6 +39,8 @@ Mini provides composable, well-implemented functionality for many concerns in mo
 ### Core Infrastructure
 
 * **[Service Container](./src/Mini.php)**: `Mini::$mini` is a PSR-11 container managing service lifetimes (Singleton, Scoped, Transient), application phases, and dependency resolution. Access services via helper functions like `db()`, `cache()`, `auth()`.
+  * `addService($id, Lifetime, Closure $factory, ?int $maxInstances = null, float $timeout = 30.0)` registers a service. `maxInstances` (Scoped/Transient only) caps simultaneously live instances: `get()` waits (via the configured `mini\Async\AsyncInterface`, polling with `sleep()` and `gc_collect_cycles()`) until one is freed, throwing `mini\Exceptions\ServiceUnavailableException` after `$timeout` seconds; without an async runtime it throws immediately.
+  * `Mini::$mini->getScope()` returns the identity object of the current scope (same meaning as in the Scope RFC): the `\Scope` if one is active, else the current Fiber, else the Mini instance. Replace this with `setScopeResolver(Closure)` during Bootstrap. `getRequestScope()` is a deprecated alias.
 
 * **[Dispatcher](./src/Dispatcher/README.md)**: Bootstraps PSR-7 requests from HTTP globals, routes requests, converts exceptions to responses, and emits PSR-7 responses. Entry point: `mini\dispatch()`.
 

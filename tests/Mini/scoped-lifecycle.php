@@ -2,7 +2,7 @@
 /**
  * Test Scoped service lifecycle and access control
  *
- * Tests: getRequestScope() behavior, scoped service access before/after bootstrap
+ * Tests: getScope() behavior, scoped service access before/after bootstrap
  */
 
 require __DIR__ . '/../../ensure-autoloader.php';
@@ -23,21 +23,21 @@ assert_throws(
 );
 echo "✓ Scoped service access throws before bootstrap\n";
 
-// Test: getRequestScope() throws before bootstrap (not in fiber)
+// Test: getScope() throws before bootstrap (not in fiber)
 assert_throws(
-    fn() => $mini->getRequestScope(),
+    fn() => $mini->getScope(),
     LogicException::class
 );
-echo "✓ getRequestScope() throws before bootstrap\n";
+echo "✓ getScope() throws before bootstrap\n";
 
 // Bootstrap
 \mini\bootstrap();
 
-// Test: getRequestScope() works after bootstrap
-$scope = $mini->getRequestScope();
+// Test: getScope() works after bootstrap
+$scope = $mini->getScope();
 assert_not_null($scope);
 assert_true(is_object($scope));
-echo "✓ getRequestScope() returns object after bootstrap\n";
+echo "✓ getScope() returns object after bootstrap\n";
 
 // Test: Scoped service works after bootstrap
 $scoped = $mini->get('test.scoped');
@@ -45,9 +45,9 @@ assert_not_null($scoped);
 echo "✓ Scoped service accessible after bootstrap\n";
 
 // Test: Same scope object returned within request
-$scope1 = $mini->getRequestScope();
-$scope2 = $mini->getRequestScope();
+$scope1 = $mini->getScope();
+$scope2 = $mini->getScope();
 assert_true($scope1 === $scope2, 'Should return same scope object');
-echo "✓ getRequestScope() returns same object within request\n";
+echo "✓ getScope() returns same object within request\n";
 
 echo "\n✅ All scoped lifecycle tests passed!\n";

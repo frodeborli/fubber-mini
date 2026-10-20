@@ -66,7 +66,7 @@ enum Phase: string
      * Traditional SAPI: Stays in Ready while handling the single request, then → Shutdown
      * Long-running: Stays in Ready indefinitely, handling many requests, until → Shutdown
      *
-     * Note: Individual request contexts are managed separately via getRequestScope(),
+     * Note: Individual request contexts are managed separately via getScope(),
      * not via phase transitions. The application remains in Ready phase throughout.
      */
     case Ready = 'ready';

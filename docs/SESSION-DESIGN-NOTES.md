@@ -133,7 +133,7 @@ Mini::$mini->addService(
 );
 ```
 
-- Uses `WeakMap` keyed by `getRequestScope()`
+- Uses `WeakMap` keyed by `getScope()`
 - Returns `Fiber` in fiber context, `Mini` instance in PHP-FPM
 - Automatic cleanup when request/fiber ends
 
