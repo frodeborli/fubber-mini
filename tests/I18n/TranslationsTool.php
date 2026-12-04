@@ -37,6 +37,8 @@ echo t($row['type']);
 echo t($title ?? 'Fallback');
 echo $object->t('Method');
 echo Foo::t('Static');
+echo t('Split over ' . "two lines");
+echo t('Not ' . $a . 'a key');
 function t($x) { return $x; }
 PHP);
         // A source file translated only at runtime (no literal t() call).
@@ -72,7 +74,7 @@ PHP);
         $this->tool('add-missing');
         $keys = array_keys($this->json('default/src/a.php.json'));
         sort($keys);
-        $this->assertSame(['Fully qualified', 'Plain', 'Qualified'], $keys);
+        $this->assertSame(['Fully qualified', 'Plain', 'Qualified', 'Split over two lines'], $keys);
     }
 
     public function testAddLanguageCoversRuntimeOnlyFiles(): void

@@ -217,8 +217,25 @@ class TranslationManager
             if (is_array($t) && in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { continue; }
             $first[] = $t;
         }
-        $isLiteral = count($first) === 1 && is_array($first[0]) && $first[0][0] === T_CONSTANT_ENCAPSED_STRING;
-        $stringLiteral = $isLiteral ? $this->extractStringLiteral($first) : null;
+        // 'a' . 'b' (a long text split over lines) is one key at runtime: the
+        // joined string. Anything else in the first argument is not a key.
+        $stringLiteral = null;
+        $parts = [];
+        $expectLiteral = true;
+        foreach ($first as $t) {
+            if ($expectLiteral && is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING) {
+                $parts[] = $this->extractStringLiteral([$t]);
+                $expectLiteral = false;
+            } elseif (!$expectLiteral && $t === '.') {
+                $expectLiteral = true;
+            } else {
+                $parts = [];
+                break;
+            }
+        }
+        if ($parts !== [] && !$expectLiteral && !in_array(null, $parts, true)) {
+            $stringLiteral = implode('', $parts);
+        }
 
         return [
             'line' => $line,
