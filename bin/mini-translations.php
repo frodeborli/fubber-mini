@@ -105,8 +105,12 @@ class TranslationManager
         for ($i = 0; $i < $tokenCount; $i++) {
             $token = $tokens[$i];
 
-            // Look for function calls to 't'
-            if (is_array($token) && $token[0] === T_STRING && $token[1] === 't') {
+            // Look for function calls to 't'. Since PHP 8 a namespaced call
+            // is one token: `mini\t(` is T_NAME_QUALIFIED and `\mini\t(` is
+            // T_NAME_FULLY_QUALIFIED, not T_STRING 't' — so views calling
+            // mini\t() were never found. A method or static call (`->t(`,
+            // `?->t(`, `::t(`) or a declaration (`function t(`) is not one.
+            if (is_array($token) && $this->isTFunctionName($token) && !$this->isMemberOrDeclaration($tokens, $i)) {
                 // Check if next non-whitespace token is opening parenthesis
                 $nextToken = $this->getNextNonWhitespaceToken($tokens, $i);
                 if ($nextToken && $nextToken === '(') {
@@ -120,6 +124,29 @@ class TranslationManager
         }
 
         return $calls;
+    }
+
+    private function isTFunctionName(array $token): bool
+    {
+        if ($token[0] === T_STRING) {
+            return $token[1] === 't';
+        }
+        if ($token[0] === T_NAME_QUALIFIED || $token[0] === T_NAME_FULLY_QUALIFIED) {
+            return strtolower(ltrim($token[1], '\\')) === 'mini\\t';
+        }
+        return false;
+    }
+
+    private function isMemberOrDeclaration(array $tokens, int $index): bool
+    {
+        for ($i = $index - 1; $i >= 0; $i--) {
+            $prev = $tokens[$i];
+            if (is_array($prev) && in_array($prev[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+            return is_array($prev) && in_array($prev[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true);
+        }
+        return false;
     }
 
     private function getNextNonWhitespaceToken(array $tokens, int $startIndex): mixed
@@ -177,8 +204,21 @@ class TranslationManager
             }
         }
 
-        // Parse the first argument (the string literal)
-        $stringLiteral = $this->extractStringLiteral($argTokens);
+        // The first argument must be exactly one string literal. t($row['type'])
+        // or t($title ?? 'Admin') used to register 'type' and 'Admin': the
+        // first quoted text anywhere in the call, which is not what is looked
+        // up at runtime. Such calls have no fixed key; skip them.
+        $first = [];
+        $depth = 0;
+        foreach ($argTokens as $t) {
+            if ($t === '(' || $t === '[' || $t === '{') { $depth++; }
+            elseif ($t === ')' || $t === ']' || $t === '}') { $depth--; }
+            elseif ($t === ',' && $depth === 0) { break; }
+            if (is_array($t) && in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { continue; }
+            $first[] = $t;
+        }
+        $isLiteral = count($first) === 1 && is_array($first[0]) && $first[0][0] === T_CONSTANT_ENCAPSED_STRING;
+        $stringLiteral = $isLiteral ? $this->extractStringLiteral($first) : null;
 
         return [
             'line' => $line,
@@ -334,12 +374,50 @@ class TranslationManager
                     $relativePath = str_replace($defaultDirReal . '/', '', $fullPath);
                     $sourceFile = str_replace('.json', '', $relativePath);
 
-                    if (!array_key_exists($sourceFile, $sourceData)) {
+                    if (!array_key_exists($sourceFile, $sourceData) && $this->sourceFileIsGone($sourceFile)) {
                         echo "$sourceFile: orphaned translation file (no source file found)\n";
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Relative source paths (without .json) of every file in the default
+     * translations directory.
+     *
+     * @return list<string>
+     */
+    private function defaultTranslationFiles(string $defaultDir): array
+    {
+        $out = [];
+        if (!is_dir($defaultDir)) {
+            return $out;
+        }
+        $base = realpath($defaultDir) . '/';
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($defaultDir, RecursiveDirectoryIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if ($file->getExtension() === 'json') {
+                $out[] = substr(substr($file->getRealPath(), strlen($base)), 0, -5);
+            }
+        }
+        sort($out);
+        return $out;
+    }
+
+    /**
+     * A translation file is orphaned only when its source file no longer
+     * exists. A source file the scanner found no literal t() call in may
+     * still be translated at runtime (form and entity attributes,
+     * t($variable)); deleting its file lost those translations. MINI/ files
+     * override the framework's own strings and are never orphans.
+     */
+    private function sourceFileIsGone(string $sourceFile): bool
+    {
+        if (str_starts_with($sourceFile, 'MINI/')) {
+            return false;
+        }
+        return !file_exists($sourceFile);
     }
 
     public function addMissingTranslations(array $sourceData, string $translationsDir = './_translations'): void
@@ -456,7 +534,7 @@ class TranslationManager
                     $relativePath = str_replace($defaultDirReal . '/', '', $fullPath);
                     $sourceFile = str_replace('.json', '', $relativePath);
 
-                    if (!array_key_exists($sourceFile, $sourceData)) {
+                    if (!array_key_exists($sourceFile, $sourceData) && $this->sourceFileIsGone($sourceFile)) {
                         unlink($fullPath);
                         echo "Removed: $sourceFile.json (orphaned file)\n";
                         $removed++;
@@ -490,7 +568,11 @@ class TranslationManager
         mkdir($langDir, 0755, true);
         $created = 0;
 
-        foreach ($sourceData as $filePath => $strings) {
+        // Every default file, not only the source files the scanner found
+        // literal t() calls in: strings translated at runtime (form and
+        // entity attributes, t($variable)) live in default files too, and
+        // were silently left out of new languages.
+        foreach ($this->defaultTranslationFiles($defaultDir) as $filePath) {
             $defaultFile = $defaultDir . '/' . $filePath . '.json';
             $langFile = $langDir . '/' . $filePath . '.json';
 
@@ -544,7 +626,11 @@ class TranslationManager
         $totalAdded = 0;
         $totalRemoved = 0;
 
-        foreach ($sourceData as $filePath => $strings) {
+        // Every default file, not only the source files the scanner found
+        // literal t() calls in: strings translated at runtime (form and
+        // entity attributes, t($variable)) live in default files too, and
+        // were silently left out of new languages.
+        foreach ($this->defaultTranslationFiles($defaultDir) as $filePath) {
             $defaultFile = $defaultDir . '/' . $filePath . '.json';
             $langFile = $langDir . '/' . $filePath . '.json';
 
