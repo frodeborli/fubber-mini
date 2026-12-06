@@ -16,7 +16,9 @@ class TranslationManager
 {
     private array $results = [];
     private array $stats = [];
-    private array $excludedDirs = ['vendor', 'node_modules', '.git', '.svn'];
+    // _cache: Mini's cache root, which holds compiled copies of the templates (scanning them
+    // would make translation files for _cache/templates/... instead of the templates themselves)
+    private array $excludedDirs = ['vendor', 'node_modules', '.git', '.svn', '_cache'];
 
     public function searchDirectory(string $directory): array
     {
@@ -72,7 +74,7 @@ class TranslationManager
         }
 
         $tokens = token_get_all($content);
-        $tCalls = $this->findTCalls($tokens, $filePath);
+        $tCalls = [...$this->findTCalls($tokens, $filePath), ...$this->findMetadataAttributeStrings($tokens)];
 
         if (!empty($tCalls)) {
             $this->stats['files_with_t_calls']++;
@@ -105,8 +107,13 @@ class TranslationManager
         for ($i = 0; $i < $tokenCount; $i++) {
             $token = $tokens[$i];
 
-            // Look for function calls to 't'
-            if (is_array($token) && $token[0] === T_STRING && $token[1] === 't') {
+            // Look for function calls to t(): imported (t), or by its name (mini\t, \mini\t).
+            // Not a method or static method named t, and not a declaration of a function t.
+            if (is_array($token) && (
+                    ($token[0] === T_STRING && $token[1] === 't')
+                    || ($token[0] === T_NAME_QUALIFIED && $token[1] === 'mini\\t')
+                    || ($token[0] === T_NAME_FULLY_QUALIFIED && $token[1] === '\\mini\\t')
+                ) && !in_array($this->getPreviousNonWhitespaceToken($tokens, $i), [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true)) {
                 // Check if next non-whitespace token is opening parenthesis
                 $nextToken = $this->getNextNonWhitespaceToken($tokens, $i);
                 if ($nextToken && $nextToken === '(') {
@@ -120,6 +127,92 @@ class TranslationManager
         }
 
         return $calls;
+    }
+
+    /** The type (T_* constant) of the token before $index, or the character for a one-character token. */
+    private function getPreviousNonWhitespaceToken(array $tokens, int $index): int|string|null
+    {
+        for ($i = $index - 1; $i >= 0; $i--) {
+            $token = $tokens[$i];
+            if (!is_array($token)) {
+                return $token;
+            }
+            if (!in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                return $token[0];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Strings that metadata attributes make translatable: AttributeMetadataFactory wraps
+     * #[Title('…')], #[Description('…')] and #[Property(title: '…', description: '…')] in
+     * Translatable with the class file as source, exactly like a t() call in that file.
+     * Attributes are recognised by their short name (Title, Meta\Title, …\Attributes\Title).
+     */
+    private function findMetadataAttributeStrings(array $tokens): array
+    {
+        $found = [];
+        $count = count($tokens);
+        $depth = 0;   // bracket depth inside #[ … ], 0 = outside any attribute
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+            if (is_array($token) && $token[0] === T_ATTRIBUTE) {
+                $depth = 1;
+                continue;
+            }
+            if ($depth === 0) {
+                continue;
+            }
+            if ($token === '[') {
+                $depth++;
+            } elseif ($token === ']') {
+                $depth--;
+                continue;
+            }
+            if (!is_array($token) || !in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)) {
+                continue;
+            }
+            $name = substr(strrchr('\\' . $token[1], '\\'), 1);
+            if (!in_array($name, ['Title', 'Description', 'Property'], true) || $this->getNextNonWhitespaceToken($tokens, $i) !== '(') {
+                continue;
+            }
+            // The attribute's arguments: Title/Description take the text as first argument
+            // (or named title:/description:), Property names them.
+            $parens = 0;
+            $named = null;
+            $position = 0;
+            for ($j = $i + 1; $j < $count; $j++) {
+                $t = $tokens[$j];
+                if ($t === '(' || $t === '[') {
+                    $parens++;
+                    continue;
+                }
+                if ($t === ')' || $t === ']') {
+                    if (--$parens === 0) {
+                        break;
+                    }
+                    continue;
+                }
+                if ($parens !== 1) {
+                    continue;
+                }
+                if ($t === ',') {
+                    $position++;
+                    $named = null;
+                } elseif (is_array($t) && $t[0] === T_STRING && $this->getNextNonWhitespaceToken($tokens, $j) === ':') {
+                    $named = $t[1];
+                } elseif (is_array($t) && $t[0] === T_CONSTANT_ENCAPSED_STRING) {
+                    $wanted = $name === 'Property'
+                        ? in_array($named, ['title', 'description'], true)
+                        : ($named === null ? $position === 0 : $named === strtolower($name));
+                    if ($wanted) {
+                        $found[] = ['line' => $t[2], 'string_literal' => $this->extractStringLiteral([$t])];
+                    }
+                }
+            }
+        }
+        return $found;
     }
 
     private function getNextNonWhitespaceToken(array $tokens, int $startIndex): mixed
@@ -674,7 +767,7 @@ $language = null;
 $format = 'validate';
 $directory = '.';
 $translationsDir = './_translations';
-$excludedDirs = ['vendor', 'node_modules', '.git', '.svn']; // Default exclusions
+$excludedDirs = ['vendor', 'node_modules', '.git', '.svn', '_cache']; // Default exclusions (_cache: compiled templates)
 
 for ($i = 1; $i < $argc; $i++) {
     $arg = $argv[$i];
