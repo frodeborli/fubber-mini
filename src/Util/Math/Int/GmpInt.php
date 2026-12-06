@@ -16,7 +16,7 @@ final class GmpInt implements IntValue
 
     public static function of(string|int $value): static
     {
-        return new self(gmp_init($value));
+        return new self(is_int($value) ? gmp_init($value) : self::decimal($value));
     }
 
     public static function zero(): static
@@ -169,6 +169,15 @@ final class GmpInt implements IntValue
         if ($value instanceof self) {
             return $value->value;
         }
-        return gmp_init((string) $value);
+        return is_int($value) ? gmp_init($value) : self::decimal((string) $value);
+    }
+
+    /**
+     * A decimal integer string, optionally signed ("+42", "-042"): gmp_init()'s default
+     * base 0 would read "042" as octal and "0x2a" as hex, and it refuses a leading "+".
+     */
+    private static function decimal(string $value): \GMP
+    {
+        return gmp_init(str_starts_with($value, '+') ? substr($value, 1) : $value, 10);
     }
 }
