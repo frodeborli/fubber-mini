@@ -4,6 +4,23 @@ Mini framework is in active internal development. We prioritize clean, simple co
 
 This log tracks breaking changes for reference when reviewing old code or conversations.
 
+## Dispatcher: every request starts with the application's locale, timezone and request proxies (0.18.0-alpha1, 2026-12-06)
+
+**BREAKING CHANGE** (for applications that set the default locale or timezone in bootstrap code).
+`RequestDispatcher` sets `\Locale::setDefault(Mini::$mini->locale)` and
+`date_default_timezone_set(Mini::$mini->timezone)` at the start of every request, and installs the
+`$_GET`/`$_POST`/`$_COOKIE`/`$_SESSION` proxies when the request's scope lacks them. Before, both
+happened once per process: a locale one request chose for its user carried over to the next request,
+and under a runtime that gives each request its own scope (Swerve) every request after the first had
+plain-array superglobals, `$_SESSION === null`, and the runtime's locale and timezone.
+
+Migration: set the application default with `MINI_LOCALE` / `MINI_TIMEZONE` (environment or `.env`),
+not with `\Locale::setDefault()` / `date_default_timezone_set()` in bootstrap code. Per-request
+changes (a user's language) in middleware or the route keep working.
+
+Regression tests: `tests/Dispatcher/RequestDispatcher.php` (testEveryRequestStartsWithTheApplicationLocaleAndTimezone,
+testEveryRequestHasTheRequestProxies).
+
 ## Database: SQLite transactions begin IMMEDIATE (0.18.0-alpha1, 2026-11-27)
 
 Not breaking. `transaction()` on SQLite begins with `BEGIN IMMEDIATE`, taking the write lock at once,

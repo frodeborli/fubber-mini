@@ -124,6 +124,47 @@ $test = new class extends Test {
         $this->assertThrows(fn () => $dispatcher->handle(new ServerRequest('GET', '/x', '')), \LogicException::class);
     }
 
+    public function testEveryRequestStartsWithTheApplicationLocaleAndTimezone(): void
+    {
+        // Regression: the locale and timezone were set once per process. A request that chose
+        // its user's locale left it to the next request, and a runtime that gives each request
+        // a scope of its own (Swerve) gave every request the runtime's locale, not the app's.
+        $dispatcher = new RequestDispatcher(new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                $seen = \Locale::getDefault() . ' ' . date_default_timezone_get();
+                \Locale::setDefault('de_DE');
+                date_default_timezone_set('Asia/Tokyo');
+                return new Response($seen);
+            }
+        });
+        $expected = Mini::$mini->locale . ' ' . Mini::$mini->timezone;
+        $this->assertSame($expected, (string) $dispatcher->handle(new ServerRequest('GET', '/a', ''))->getBody());
+
+        \Locale::setDefault('fr_FR');   // as a fresh scope of a coroutine runtime would have it
+        $this->assertSame($expected, (string) $dispatcher->handle(new ServerRequest('GET', '/b', ''))->getBody());
+    }
+
+    public function testEveryRequestHasTheRequestProxies(): void
+    {
+        // Regression: the proxies were installed once per process, so in a runtime that gives
+        // each request its own superglobals, $_SESSION was null from the second request on.
+        $dispatcher = new RequestDispatcher(new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return new Response(implode(' ', [get_debug_type($_GET), get_debug_type($_POST), get_debug_type($_COOKIE), get_debug_type($_SESSION ?? null), $_GET['id'] ?? '-']));
+            }
+        });
+        $dispatcher->handle(new ServerRequest('GET', '/x?id=1', ''));
+
+        $_GET = $_POST = $_COOKIE = [];   // a fresh scope's superglobals
+        unset($_SESSION);
+        $this->assertSame(
+            'mini\Http\RequestGlobalProxy mini\Http\RequestGlobalProxy mini\Http\RequestGlobalProxy mini\Session\SessionProxy 2',
+            (string) $dispatcher->handle(new ServerRequest('GET', '/x?id=2', ''))->getBody()
+        );
+    }
+
     public function testAConvertedExceptionBecomesItsResponse(): void
     {
         $response = $this->handle('/x?throw=nope');

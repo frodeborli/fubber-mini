@@ -184,6 +184,7 @@ class RequestDispatcher implements RequestHandlerInterface
         };
         $request = $request->withAttribute('mini.dispatcher.replaceRequest', $track);
         self::$currentRequests[$scope] = $request;
+        $this->enterRequestState();
         try {
             $this->onBeforeRequest->trigger($request);
             $handler = $this->buildMiddlewareChain($this->requestHandler ?? Mini::$mini->get(\mini\Router\Router::class), $track);
@@ -248,9 +249,9 @@ class RequestDispatcher implements RequestHandlerInterface
     }
 
     /**
-     * Before the first request: replace the request globals with proxies, and declare the
-     * Ready phase (which locks down service registration) unless the application did.
-     * Once per process.
+     * Before the first request: declare the Ready phase (which locks down service
+     * registration) unless the application did. Once per process. (Each request gets the
+     * request proxies, locale and timezone in enterRequestState().)
      */
     private function start(): void
     {
@@ -258,7 +259,6 @@ class RequestDispatcher implements RequestHandlerInterface
             return;
         }
         $this->started = true;
-        $this->installRequestGlobalProxies();
         if (Mini::$mini->phase->getCurrentState() !== \mini\Phase::Ready) {
             Mini::$mini->phase->trigger(\mini\Phase::Ready);
         }
@@ -318,31 +318,33 @@ class RequestDispatcher implements RequestHandlerInterface
     }
 
     /**
-     * Install request global proxies for fiber-safe request handling
+     * Give the request the application's state, whatever the runtime left in its scope
      *
-     * Replaces $_GET, $_POST, $_COOKIE with ArrayAccess proxies that delegate
-     * to the current ServerRequest. This enables:
-     * - Fiber-safe concurrent request handling
-     * - Zero code changes (existing $_GET['id'] works)
-     * - Works with all SAPIs (FPM, Swoole, ReactPHP, etc.)
-     *
-     * Called once, before the first request.
-     *
-     * @return void
+     * The request proxies ($_GET, $_POST, $_COOKIE, $_SESSION over the PSR-7 request), and
+     * the application's locale and timezone (Mini::$mini->locale and ->timezone, from
+     * MINI_LOCALE and MINI_TIMEZONE). Per request, not once per process:
+     *   - a coroutine runtime may give each request its own superglobals, locale and timezone
+     *     (Swerve runs every request in a Scope of its own), where the proxies would be missing
+     *     and the locale would be the runtime's, not the application's, from the second request;
+     *   - in any long-running process, a locale or timezone one request chose for its user must
+     *     not carry over to the next request.
+     * A request changes them for itself in middleware or its handler (a user's language).
      */
-    private function installRequestGlobalProxies(): void
+    private function enterRequestState(): void
     {
-        static $installed = false;
-
-        if ($installed) {
-            return;
+        if (!$_GET instanceof \mini\Http\RequestGlobalProxy) {
+            $_GET = new \mini\Http\RequestGlobalProxy('query');
         }
-
-        $_GET = new \mini\Http\RequestGlobalProxy('query');
-        $_POST = new \mini\Http\RequestGlobalProxy('post');
-        $_COOKIE = new \mini\Http\RequestGlobalProxy('cookie');
-        $_SESSION = new \mini\Session\SessionProxy();
-
-        $installed = true;
+        if (!$_POST instanceof \mini\Http\RequestGlobalProxy) {
+            $_POST = new \mini\Http\RequestGlobalProxy('post');
+        }
+        if (!$_COOKIE instanceof \mini\Http\RequestGlobalProxy) {
+            $_COOKIE = new \mini\Http\RequestGlobalProxy('cookie');
+        }
+        if (!($_SESSION ?? null) instanceof \mini\Session\SessionProxy) {
+            $_SESSION = new \mini\Session\SessionProxy();
+        }
+        \Locale::setDefault(Mini::$mini->locale);
+        \date_default_timezone_set(Mini::$mini->timezone);
     }
 }

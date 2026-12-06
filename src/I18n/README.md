@@ -32,10 +32,21 @@ vendor/bin/mini translations add-language nb
 
 This creates `_translations/nb/` with all your translation strings set to `null` (falling back to default until translated). Now translate the strings in those files.
 
-### 3. Set the locale per request
+### 3. Set the locale
+
+The application's locale and timezone are `MINI_LOCALE` and `MINI_TIMEZONE` (environment, or
+`.env` in the project root):
+
+```ini
+MINI_LOCALE=nb_NO
+MINI_TIMEZONE=Europe/Oslo
+```
+
+Every request starts with them (`Mini::$mini->locale`, `Mini::$mini->timezone`), so a locale
+chosen for one request never carries over to the next, also in long-running runtimes. To use
+another locale for a request (the user's language), set it in middleware or the route:
 
 ```php
-// In your route or bootstrap
 \Locale::setDefault('nb');
 date_default_timezone_set('Europe/Oslo');
 ```
@@ -120,6 +131,9 @@ _translations/
 - Auto-creation puts new strings in the right place
 
 ## Setting the Locale
+
+The default is `MINI_LOCALE` (see above); each request starts with it. These set a request's own
+locale, in middleware or a route:
 
 ### From user preference
 
@@ -292,7 +306,8 @@ The tool scans your PHP files for `t()` calls and ensures translation files stay
 ## Quick Reference
 
 ```php
-// Set locale
+// Application default: MINI_LOCALE=nb_NO, MINI_TIMEZONE=Europe/Oslo (.env)
+// This request only (middleware or route)
 \Locale::setDefault('nb');
 date_default_timezone_set('Europe/Oslo');
 
