@@ -94,8 +94,9 @@ class Translator implements TranslatorInterface
             $fallbackChain[] = 'default';
         }
 
-        // Determine alias prefix for this source file
-        $aliasPrefix = $this->getAliasPrefix($sourceFile);
+        // A file under an aliased path is looked up under {ALIAS}/, by its path within the
+        // aliased directory: vendor/fubber/mini/src/X.php => MINI/src/X.php
+        [$aliasPrefix, $sourceFile] = $this->resolveAlias($sourceFile);
 
         // Try each language in the fallback chain
         foreach ($fallbackChain as $langCode) {
@@ -120,10 +121,7 @@ class Translator implements TranslatorInterface
      */
     private function loadTranslationFromFile(string $languageCode, string $sourceFile, string $sourceText, array $vars = [], ?string $aliasPrefix = null): ?string
     {
-        // Build translation file path with alias prefix if present
-        $translationPath = $aliasPrefix ? "{$aliasPrefix}/{$sourceFile}" : $sourceFile;
-
-        $translations = $this->getFileTranslations($languageCode, $translationPath, $aliasPrefix);
+        $translations = $this->getFileTranslations($languageCode, $sourceFile, $aliasPrefix);
         $translation = $this->extractTranslation($translations, $sourceText, $vars);
 
         return $translation;
@@ -329,26 +327,21 @@ class Translator implements TranslatorInterface
 
 
     /**
-     * Determine the alias prefix for a source file based on registered path aliases
+     * The alias a source file falls under, and its path within the aliased directory
      *
-     * @param string $sourceFile Relative path from project root
-     * @return string|null Alias prefix or null for application files
+     * @param string $sourceFile Path relative to the project root (as Translatable records it)
+     * @return array{0: ?string, 1: string} [alias or null for application files, path to look up]
      */
-    private function getAliasPrefix(string $sourceFile): ?string
+    private function resolveAlias(string $sourceFile): array
     {
-        $projectRoot = Mini::$mini->root;
-
-        // Convert relative path to absolute for comparison
-        $absoluteSourcePath = $projectRoot . '/' . ltrim($sourceFile, '/');
-
-        // Check each path alias to see if the source file falls under it
+        $absoluteSourcePath = Mini::$mini->root . '/' . ltrim($sourceFile, '/');
         foreach ($this->pathAliases as $basePath => $alias) {
             if (str_starts_with($absoluteSourcePath, $basePath . '/')) {
-                return $alias;
+                return [$alias, substr($absoluteSourcePath, strlen($basePath) + 1)];
             }
         }
 
-        return null; // No alias (application files)
+        return [null, $sourceFile];
     }
 
 }

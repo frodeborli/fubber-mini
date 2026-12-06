@@ -42,12 +42,12 @@ translations/default/MINI/src/Validator/Validator.php.json    (framework, this d
 
 Each JSON file maps source text to translated text for that one source file.
 
-## Why this directory is (currently) otherwise empty
+## What is here
 
-Mini ships no translated strings yet — English source text is the default
-language, and `Translator` falls through to the source text when no file
-matches. `PathsRegistry::addPath()` never stats the path, so an empty or absent
-directory is not an error; it simply never matches.
+Norwegian Bokmål (`nb`) for the validator's messages
+(`nb/MINI/src/Validator/Validator.php.json`). English source text is the default language, and
+`Translator` falls through to the source text when no file matches. `PathsRegistry::addPath()`
+never stats the path, so a language without a file here simply never matches.
 
 Do **not** commit auto-generated identity-mapping files here. Files whose
 values equal their keys carry no information. They are produced by
