@@ -68,6 +68,22 @@ $test = new class extends Test {
         $this->assertContains('Translatable.php', $translatable->getSourceFile());
     }
 
+    public function testTInCompiledTemplateUsesTheTemplateAsSourceFile(): void
+    {
+        // Regression: a template runs as its compiled copy under the cache root, and t()
+        // took that copy (_cache/templates/...) as its source file, so no translation file
+        // ever matched and templates could not be translated.
+        \mini\Mini::$mini->paths->views->addPath(__DIR__ . '/../_templates');
+        $_ENV['MINI_CACHE_ROOT'] = sys_get_temp_dir() . '/mini-translatable-template-test-' . getmypid();
+        \Locale::setDefault('nb_NO');
+
+        $output = (new \mini\Template\Renderer())->render('translated.php');
+
+        \Locale::setDefault($this->originalLocale);
+        unset($_ENV['MINI_CACHE_ROOT']);
+        $this->assertSame("Hei fra en mal", $output);
+    }
+
     public function testTranslatableToStringTranslates(): void
     {
         \Locale::setDefault('de_DE');

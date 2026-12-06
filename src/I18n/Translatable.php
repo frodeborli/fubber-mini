@@ -65,8 +65,11 @@ class Translatable implements \Stringable
                 $frame['file'] !== $thisFile &&
                 $frame['file'] !== $functionsFile) {
 
+                // A call from a compiled template counts as a call from the template itself
+                $file = \mini\Template\CompiledTemplateCache::sourcePathFor($frame['file']) ?? $frame['file'];
+
                 // Return relative path from project root
-                $relativePath = str_replace($projectRoot . '/', '', $frame['file']);
+                $relativePath = str_replace($projectRoot . '/', '', $file);
                 return $relativePath;
             }
         }

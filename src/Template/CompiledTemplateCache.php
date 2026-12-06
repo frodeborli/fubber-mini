@@ -66,6 +66,28 @@ final class CompiledTemplateCache
     /**
      * Mirror a template's path under the cache's templates/ subdirectory.
      */
+    /**
+     * The template a compiled file was compiled from, or null for any other file
+     *
+     * Code that identifies its caller by file sees the compiled copy under the cache root
+     * when called from a template. Translatable is one: t() looks translations up per source
+     * file, so a t() call in _views/index.php must resolve to "_views/index.php", not to
+     * "_cache/templates/_views/index.php".
+     */
+    public static function sourcePathFor(string $file): ?string
+    {
+        $prefix = ($_ENV['MINI_CACHE_ROOT'] ?? (Mini::$mini->root . '/_cache')) . '/templates/';
+        if (!str_starts_with($file, $prefix)) {
+            return null;
+        }
+        // The inverse of relativePath(): relative to the project root, or an absolute path
+        // without its leading slash for a template outside the root.
+        $relative = substr($file, strlen($prefix));
+        $root = Mini::$mini->root;
+
+        return $root !== '' && is_file($root . '/' . $relative) ? $root . '/' . $relative : '/' . $relative;
+    }
+
     private static function resolveCompiledPath(string $sourcePath): string
     {
         $cacheRoot = $_ENV['MINI_CACHE_ROOT'] ?? (Mini::$mini->root . '/_cache');
