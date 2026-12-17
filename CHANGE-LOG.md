@@ -21,6 +21,16 @@ Not breaking. Mini required psr/log ^3, which kept it out of applications locked
 dependency (phinx 0.12 / CakePHP 4). Mini's Logger has typed parameters, which psr/log 2 and 3 accept and 1.x
 refuses, so the constraint is `^2.0 || ^3.0`.
 
+## Tables: NULL sorts below every value in every table (0.18.0-alpha1, 2026-12-17)
+
+**BREAKING CHANGE** (for code that sorts an `ArrayTable` with `order()` and relied on NULLs last).
+`ArrayTable::order()` sorted NULLs last ascending; `SortedTable` compared NULL with `<=>`, which tied it
+with an empty string (so `ORDER BY` over a derived table put `''` before NULL). Both now follow the
+rule the rest of the database layer and SQLite use: NULL sorts below every value, first ascending and
+last descending. `NULLS FIRST` / `NULLS LAST` still override it.
+
+Regression test: `tests/Database/VirtualDatabase.OrderByNulls.php` (testNullSortsBelowEmptyStringInEveryTable).
+
 ## Dispatcher: every request starts with the application's locale, timezone and request proxies (0.18.0-alpha1, 2026-12-06)
 
 **BREAKING CHANGE** (for applications that set the default locale or timezone in bootstrap code).

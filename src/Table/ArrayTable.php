@@ -655,15 +655,15 @@ class ArrayTable extends AbstractTable implements MutableTableInterface
                 $valA = $a->$col ?? null;
                 $valB = $b->$col ?? null;
 
-                // NULL handling: NULLs sort last in ASC, first in DESC
+                // NULL sorts below every value: first ascending, last descending
                 if ($valA === null && $valB === null) {
                     continue;
                 }
                 if ($valA === null) {
-                    return $order->asc ? 1 : -1;
+                    return $order->asc ? -1 : 1;
                 }
                 if ($valB === null) {
-                    return $order->asc ? -1 : 1;
+                    return $order->asc ? 1 : -1;
                 }
 
                 // Compare values

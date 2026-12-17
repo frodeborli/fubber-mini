@@ -370,6 +370,32 @@ $test = new class extends Test {
 
         $this->assertStringContainsString('not supported on a set operation', $message);
     }
+
+    /**
+     * NULL sorts below every value in every table implementation, not only in
+     * the in-memory sort. ORDER BY over a derived table is sorted by the table
+     * layer (SortedTable), which compared NULL with `<=>` and so tied it with
+     * an empty string: '' came before NULL. ArrayTable sorted NULLs last.
+     * sqlite3 gives NULL, '', 'a' ascending and the reverse descending.
+     */
+    public function testNullSortsBelowEmptyStringInEveryTable(): void
+    {
+        $vdb = new VirtualDatabase();
+        $derived = "SELECT 1 AS id, '' AS s UNION ALL SELECT 2, NULL UNION ALL SELECT 3, 'a'";
+        $this->assertSame([2, 1, 3], $this->column($vdb, "SELECT id FROM ($derived) AS v ORDER BY s", 'id'));
+        $this->assertSame([3, 1, 2], $this->column($vdb, "SELECT id FROM ($derived) AS v ORDER BY s DESC", 'id'));
+
+        $t = new \mini\Table\ArrayTable(
+            new ColumnDef('id', ColumnType::Int, IndexType::Primary),
+            new ColumnDef('s', ColumnType::Text),
+        );
+        $t->insert(['id' => 1, 's' => '']);
+        $t->insert(['id' => 2, 's' => null]);
+        $t->insert(['id' => 3, 's' => 'a']);
+        $ids = fn(string $spec) => array_map(fn($r) => $r->id, iterator_to_array($t->order($spec), false));
+        $this->assertSame([2, 1, 3], $ids('s'));
+        $this->assertSame([3, 1, 2], $ids('s DESC'));
+    }
 };
 
 $test->run();

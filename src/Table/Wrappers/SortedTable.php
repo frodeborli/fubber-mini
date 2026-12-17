@@ -243,9 +243,11 @@ class SortedTable extends AbstractTableWrapper
                 $valA = $a->$column ?? null;
                 $valB = $b->$column ?? null;
 
-                // Use <=> for null, int, float
-                if ($valA === null || $valB === null
-                    || is_int($valA) || is_float($valA)
+                // NULL sorts below every value (first ascending), as SQL's ORDER BY does.
+                // `<=>` would cast NULL to "" and tie it with an empty string.
+                if ($valA === null || $valB === null) {
+                    $cmp = ($valA === null ? 0 : 1) <=> ($valB === null ? 0 : 1);
+                } elseif (is_int($valA) || is_float($valA)
                     || is_int($valB) || is_float($valB)
                 ) {
                     $cmp = $valA <=> $valB;
