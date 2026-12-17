@@ -73,7 +73,7 @@ $path = parse_url($request->getRequestTarget(), PHP_URL_PATH) ?? '/';
 // For /admin/users/edit → "/users/edit"
 ```
 
-The consumed prefix (base URL path + mount point) is available as the `mini.router.routePrefix` request attribute if you need to build absolute URLs.
+The consumed prefix (base URL path + mount point) is available as the `mini.router.routePrefix` request attribute if you need to build absolute URLs, and the request target before the prefix was stripped as `mini.router.originalRequestTarget` (for handlers that forward the request, such as reverse proxies).
 
 ## Project Structure
 

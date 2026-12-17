@@ -266,6 +266,9 @@ class Router implements RequestHandlerInterface
                     // baseUrl path + matched literal URL prefix.
                     $routePrefix = $baseUrlPath . rtrim($matchedUrlPrefix, '/');
                     $request = $request->withAttribute('mini.router.routePrefix', $routePrefix);
+                    // The request target before scoping, for handlers that forward the
+                    // request elsewhere (reverse proxies).
+                    $request = $request->withAttribute('mini.router.originalRequestTarget', $requestTarget);
 
                     // Update global request instance with scoped request target
                     $this->replaceGlobalRequest($request);

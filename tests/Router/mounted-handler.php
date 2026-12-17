@@ -32,6 +32,13 @@ $test = new class extends Test {
         $this->assertSame('/some-application', $seen['routePrefix']);
     }
 
+    public function testOriginalRequestTargetIsKept(): void
+    {
+        $seen = $this->mounted('/some-application/me?x=1');
+        $this->assertSame('/me?x=1', $seen['target']);
+        $this->assertSame('/some-application/me?x=1', $seen['originalTarget']);
+    }
+
     public function testMountRootSeesSlash(): void
     {
         $seen = $this->mounted('/some-application/');

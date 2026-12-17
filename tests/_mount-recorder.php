@@ -8,6 +8,7 @@ return new class implements \Psr\Http\Server\RequestHandlerInterface {
             'uriPath' => $uri->getPath(),
             'uriQuery' => $uri->getQuery(),
             'routePrefix' => $request->getAttribute('mini.router.routePrefix'),
+            'originalTarget' => $request->getAttribute('mini.router.originalRequestTarget'),
         ]), ['Content-Type' => 'application/json']);
     }
 };
