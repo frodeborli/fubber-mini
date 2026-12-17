@@ -4,6 +4,23 @@ Mini framework is in active internal development. We prioritize clean, simple co
 
 This log tracks breaking changes for reference when reviewing old code or conversations.
 
+## Database: derived-table bases know their columns; constant ORs are answered (0.17.6, 2026-12-17)
+
+Not breaking. A `PartialQuery` over `SELECT * FROM (SELECT id, title FROM t …) AS d` reported no columns, so a
+WHERE that is filtered in PHP rather than pushed down (`id > 0 OR 1 = 1`) failed with «InMemoryTable requires
+at least one column». `getColumns()` now follows a derived table to its inner select list; a plain column of a
+real table keeps that table's type (before, an explicit projection typed every column Text, so the PHP-filtered
+path returned ids as strings); and a source whose columns are still unknown (join or UNION base) takes them from
+its rows.
+
+Regression test: `tests/Database/PartialQuery.DerivedTable.php`.
+
+## Composer: psr/log ^2.0 || ^3.0 (0.17.6, 2026-12-17)
+
+Not breaking. Mini required psr/log ^3, which kept it out of applications locked to psr/log 2 by another
+dependency (phinx 0.12 / CakePHP 4). Mini's Logger has typed parameters, which psr/log 2 and 3 accept and 1.x
+refuses, so the constraint is `^2.0 || ^3.0`.
+
 ## CLI: composer-driven subcommand discovery, `vdb` removed, signal forwarding (2026-05-25)
 
 **BREAKING CHANGE**

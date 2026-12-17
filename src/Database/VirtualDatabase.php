@@ -4490,6 +4490,18 @@ class VirtualDatabase implements DatabaseInterface
             }
         }
 
+        if (!$columns) {
+            // A source whose columns are not known up front (a join or UNION base): take them from the rows.
+            // With no rows there is nothing to describe, and the empty source itself is the answer.
+            $first = $filteredRows[0] ?? null;
+            if ($first === null) {
+                return $table->limit(0);
+            }
+            foreach (array_keys((array) $first) as $name) {
+                $columns[$name] = new \mini\Table\ColumnDef((string) $name, \mini\Table\Types\ColumnType::Text);
+            }
+        }
+
         // Build result table with same schema
         $result = new \mini\Table\InMemoryTable(...array_values($columns));
         foreach ($filteredRows as $row) {

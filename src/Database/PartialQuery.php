@@ -1763,9 +1763,18 @@ final class PartialQuery implements ResultSetInterface, MutableTableInterface
     private function fetchColumnDefinitions(): array
     {
         $this->ensureAST();
+        return $this->columnsOfQuery($this->ast);
+    }
 
+    /**
+     * Column definitions of a query: the outer one, or a derived table's inner one
+     * (`SELECT * FROM (SELECT id, title FROM w) AS t` has the columns id, title).
+     *
+     * @return array<string, ColumnDef>
+     */
+    private function columnsOfQuery(mixed $ast): array
+    {
         // Get the inner SELECT (skip WithStatement wrapper if present)
-        $ast = $this->ast;
         if ($ast instanceof WithStatement) {
             $ast = $ast->query;
         }
@@ -1791,8 +1800,26 @@ final class PartialQuery implements ResultSetInterface, MutableTableInterface
             return $this->fetchSchemaColumns($ast);
         }
 
-        // Explicit column list - extract from AST
-        return $this->extractColumnsFromAST($columns);
+        // Explicit column list - extract from AST; a plain column of a real table keeps that table's type
+        $result = $this->extractColumnsFromAST($columns);
+        if ($ast->from instanceof IdentifierNode) {
+            $schema = null;
+            foreach ($columns as $col) {
+                if (!$col instanceof ColumnNode || !$col->expression instanceof IdentifierNode) {
+                    continue;
+                }
+                $name = $col->alias ?? $col->expression->getName();
+                if (!isset($result[$name])) {
+                    continue;
+                }
+                $schema ??= $this->fetchSchemaColumns($ast);
+                $source = $col->expression->getName();
+                if (isset($schema[$source])) {
+                    $result[$name] = new ColumnDef($name, $schema[$source]->type);
+                }
+            }
+        }
+        return $result;
     }
 
     /**
@@ -1802,6 +1829,11 @@ final class PartialQuery implements ResultSetInterface, MutableTableInterface
      */
     private function fetchSchemaColumns(SelectStatement $ast): array
     {
+        // A derived table: its columns are the inner query's
+        if ($ast->from instanceof SubqueryNode) {
+            return $this->columnsOfQuery($ast->from->query);
+        }
+
         // Need a simple table reference
         if (!$ast->from instanceof IdentifierNode) {
             return [];
