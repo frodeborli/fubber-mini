@@ -21,6 +21,16 @@ Not breaking. Mini required psr/log ^3, which kept it out of applications locked
 dependency (phinx 0.12 / CakePHP 4). Mini's Logger has typed parameters, which psr/log 2 and 3 accept and 1.x
 refuses, so the constraint is `^2.0 || ^3.0`.
 
+## The request scope provider is a container service (0.18.0-alpha1, 2026-12-17)
+
+**BREAKING CHANGE** (for code that called `Mini::$mini->getRequestScopeProvider()`).
+`Mini::getRequestScopeProvider()` is removed. The provider is a Singleton service:
+`Mini::$mini->get(\mini\Contracts\RequestScopeInterface::class)`. It is configured as before, with
+`_config/mini/Contracts/RequestScopeInterface.php`. `Mini::$mini->getRequestScope()` is unchanged.
+It must stay a Singleton: Scoped services are keyed on its answer.
+
+Test: `tests/Dispatcher/SequentialScope.php` (testTheRequestScopeIsAContainerService).
+
 ## Tables: NULL sorts below every value in every table (0.18.0-alpha1, 2026-12-17)
 
 **BREAKING CHANGE** (for code that sorts an `ArrayTable` with `order()` and relied on NULLs last).

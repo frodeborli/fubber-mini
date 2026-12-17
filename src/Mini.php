@@ -209,31 +209,20 @@ final class Mini implements ContainerInterface {
         $this->bootstrap();
     }
 
-    /** @see getRequestScopeProvider() */
-    private ?Contracts\RequestScopeInterface $requestScopeProvider = null;
-
     /**
      * An object that uniquely identifies the current request scope: the key Scoped services
      * (and anything else that lives for one request) are cached under, in a WeakMap.
      *
-     * Which object that is depends on the runtime, so it is the configured
-     * {@see Contracts\RequestScopeInterface}'s answer. The default implementation uses the
-     * phasync context, a Fiber, or one object per request handled by the RequestDispatcher.
+     * Which object that is depends on the runtime, so it is the answer of the
+     * {@see Contracts\RequestScopeInterface} service (`_config/mini/Contracts/RequestScopeInterface.php`
+     * replaces it). The default uses the current `Scope`, a Fiber, or one object per request handled
+     * by the RequestDispatcher.
      *
      * @return object
      * @throws \LogicException If called in Bootstrap phase (before mini\bootstrap())
      */
     public function getRequestScope(): object {
-        return $this->getRequestScopeProvider()->current();
-    }
-
-    /**
-     * The runtime's request scope provider: `_config/mini/Contracts/RequestScopeInterface.php`
-     * returns it, the framework default (config/) adapts to the runtime it finds. The
-     * RequestDispatcher runs every request through its `run()`.
-     */
-    public function getRequestScopeProvider(): Contracts\RequestScopeInterface {
-        return $this->requestScopeProvider ??= $this->loadServiceConfig(Contracts\RequestScopeInterface::class);
+        return $this->get(Contracts\RequestScopeInterface::class)->current();
     }
 
     /**
@@ -695,6 +684,10 @@ final class Mini implements ContainerInterface {
         $this->paths->config = new Util\PathsRegistry($primaryConfigPath);
         $frameworkConfigPath = \dirname((new \ReflectionClass(self::class))->getFileName(), 2) . '/config';
         $this->paths->config->addPath($frameworkConfigPath);
+
+        // What identifies the current request (a Singleton: Scoped services are keyed on its answer)
+        $this->addService(Contracts\RequestScopeInterface::class, Lifetime::Singleton,
+            fn() => $this->loadServiceConfig(Contracts\RequestScopeInterface::class));
 
         $this->debug = !empty($_ENV['DEBUG']);
 

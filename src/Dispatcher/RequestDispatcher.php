@@ -3,6 +3,7 @@
 namespace mini\Dispatcher;
 
 use mini\Mini;
+use mini\Contracts\RequestScopeInterface;
 use mini\Converter\ConverterRegistryInterface;
 use Psr\Http\Message\{ServerRequestInterface, ResponseInterface};
 use Psr\Http\Server\{RequestHandlerInterface, MiddlewareInterface};
@@ -168,7 +169,7 @@ class RequestDispatcher implements RequestHandlerInterface
     {
         $this->start();
 
-        return Mini::$mini->getRequestScopeProvider()->run(fn () => $this->handleInScope($request));
+        return Mini::$mini->get(RequestScopeInterface::class)->run(fn () => $this->handleInScope($request));
     }
 
     private function handleInScope(ServerRequestInterface $request): ResponseInterface

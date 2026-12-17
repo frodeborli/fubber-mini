@@ -46,6 +46,13 @@ $test = new class extends Test {
         });
     }
 
+    public function testTheRequestScopeIsAContainerService(): void
+    {
+        $provider = Mini::$mini->get(\mini\Contracts\RequestScopeInterface::class);
+        $this->assertInstanceOf(\mini\Dispatcher\RequestScope::class, $provider);
+        $this->assertSame($provider, Mini::$mini->get(\mini\Contracts\RequestScopeInterface::class));
+    }
+
     public function testScopedServicesDoNotSurviveTheRequest(): void
     {
         $dispatcher = $this->dispatcher();
