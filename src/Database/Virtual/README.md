@@ -109,6 +109,10 @@ $engine->registerTable('posts', $postsTable);
 $engine->registerModel('posts', Post::class);
 ```
 
+Rows written through a model-registered table are also validated against the entity's validation attributes (`#[V\MaxLength]`, `#[V\Pattern]`, ...), as `Model::save()` validates them: an INSERT validates the new row (`Purpose::Create`), an UPDATE validates each current row merged with its changes (`Purpose::Update`). A failure throws `mini\ValidationException`.
+
+A statement is checked as a whole before anything is written. If an UPDATE matches 500 rows and row 497 fails authorization or validation, the statement throws and none of the 500 rows is written; the same holds for INSERT with several rows and INSERT ... SELECT. This is check-then-write, not a transaction: the engine has none (`transaction()` just runs the closure). A failure raised by the backing table itself part-way through the writes (a unique constraint, an I/O error) leaves the rows already written in place. If that matters, use a backing store with transactions and wrap the work in its transaction.
+
 ## Accepting User-Provided SQL
 
 The engine offers two guard rails. Both are **best effort** — they make runaway

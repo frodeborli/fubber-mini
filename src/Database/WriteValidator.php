@@ -10,7 +10,8 @@ use function mini\validator;
  * Validates data before database writes
  *
  * Centralizes validation logic for insert/update operations.
- * Both PDODatabase and VirtualDatabase use this to ensure consistent validation.
+ * Model::save() uses it, and so does ModelScopedTable for every row written
+ * through SQL to a table registered with VirtualDatabase::registerModel().
  *
  * Validation flow:
  * 1. Purpose-scoped validation (Create or Update) - validates fields with that purpose

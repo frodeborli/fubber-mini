@@ -4,6 +4,19 @@ Mini framework is in active internal development. We prioritize clean, simple co
 
 This log tracks breaking changes for reference when reviewing old code or conversations.
 
+## Database: SQL writes to a model-registered table are validated (0.18.0, 2026-12-17)
+
+**BREAKING CHANGE** (for code that wrote invalid rows through SQL). INSERT and UPDATE on a table registered
+with `VirtualDatabase::registerModel()` were authorized per row but never validated: `UPDATE users SET email =
+'garbage'` went through, though `Model::save()` would refuse it. `ModelScopedTable` now validates every written
+row with `WriteValidator`, as `Model::save()` does, and throws `mini\ValidationException`. A statement is
+checked as a whole before anything is written: one rejected row (validation or `can()`) rejects the statement,
+including INSERT with several rows, INSERT ... SELECT and UPDATE with a row-dependent SET, which before wrote
+the rows ahead of a denied one. Failures in the backing table during the writes are not rolled back; the VDB has
+no transactions.
+
+Regression test: `tests/Database/VirtualDatabase.RegisterModelValidation.php`.
+
 ## Database: `id IN (SELECT other_id …)` stays one SQL statement (0.18.0-alpha1 and 0.17.7, 2026-12-17)
 
 Not breaking. An IN subquery between two tables on the same database is embedded as a real SQL subquery only

@@ -654,8 +654,10 @@ class VirtualDatabase implements DatabaseInterface
     /**
      * Register a Model class for a table, enabling auth-aware operations
      *
-     * Wraps the existing table with ModelScopedTable for per-entity authorization,
-     * and stores scope configuration for WHERE merging at SQL level.
+     * Wraps the existing table with ModelScopedTable for per-entity authorization
+     * and validation of written rows (as Model::save() validates), and stores
+     * scope configuration for WHERE merging at SQL level. A statement is checked
+     * as a whole before its first row is written.
      *
      * Scope Queries (readable/updatable/deletable) are lazily evaluated: if null,
      * VDB calls the model's default method (e.g., User::query()) at execution time.
@@ -5988,7 +5990,9 @@ class VirtualDatabase implements DatabaseInterface
             $pkColumn = $this->findPrimaryKeyColumn($table);
         }
 
-        $lastId = 0;
+        // Logged and applied together, so a model table can reject the
+        // statement before any of its rows are written (see PendingWrites)
+        $writes = new PendingWrites('INSERT', $this->limits->maxBufferedWrites);
 
         foreach ($ast->values as $valueRow) {
             $row = [];
@@ -5999,11 +6003,14 @@ class VirtualDatabase implements DatabaseInterface
 
             // REPLACE: delete existing row with same PK first
             if ($ast->replace && $pkColumn !== null && isset($row[$pkColumn])) {
-                $this->deleteExistingRow($table, $pkColumn, $row[$pkColumn]);
+                $writes->delete($pkColumn, $row[$pkColumn]);
             }
 
-            $lastId = $table->insert($row);
+            $writes->insert($row);
         }
+
+        $writes->apply($table);
+        $lastId = $writes->lastInsertId();
 
         // Track for lastInsertId()
         $this->lastInsertId = (string) $lastId;
@@ -6081,12 +6088,6 @@ class VirtualDatabase implements DatabaseInterface
     /**
      * Delete a row by primary key value (for REPLACE)
      */
-    private function deleteExistingRow(MutableTableInterface $table, string $pkColumn, mixed $pkValue): void
-    {
-        $query = $table->eq($pkColumn, $pkValue);
-        $table->delete($query);
-    }
-
     private function executeUpdate(UpdateStatement $ast): int
     {
         $tableName = $ast->table->getFullName();
