@@ -4,6 +4,17 @@ Mini framework is in active internal development. We prioritize clean, simple co
 
 This log tracks breaking changes for reference when reviewing old code or conversations.
 
+## Database: `id IN (SELECT other_id …)` stays one SQL statement (0.17.7, 2026-12-17)
+
+Not breaking. An IN subquery between two tables on the same database is embedded as a real SQL subquery only
+when its column is named like the outer one. With a different name (`id IN (SELECT webcast_id FROM chapters)`,
+the usual case) the engine wraps the subquery in a `ColumnMappedSet`, which `PartialQuery::in()` did not
+recognise: the subquery ran on its own and the outer query got an `IN (?, ?, …)` list of every id. `in()` now
+sees through the wrapper to a same-database `PartialQuery`; `ColumnMappedSet` gains `getSource()` and
+`getSourceColumn()`.
+
+Regression test: `tests/Database/VirtualDatabase.InSubqueryPushdown.php`.
+
 ## Database: derived-table bases know their columns; constant ORs are answered (0.17.6, 2026-12-17)
 
 Not breaking. A `PartialQuery` over `SELECT * FROM (SELECT id, title FROM t …) AS d` reported no columns, so a

@@ -767,6 +767,16 @@ final class PartialQuery implements ResultSetInterface, MutableTableInterface
             return $new;
         }
 
+        // A subquery whose column is named differently from ours (`id IN (SELECT webcast_id …)`) arrives wrapped in a
+        // ColumnMappedSet. In SQL the names need not match, so a same-database PartialQuery inside it is still a real
+        // subquery: project it to its own column and take the path above, instead of materializing its ids.
+        if ($values instanceof \mini\Table\Utility\ColumnMappedSet
+            && ($inner = $values->getSource()) instanceof self
+            && $inner->db === $this->db
+        ) {
+            return $this->in($column, $inner->columns($values->getSourceColumn()));
+        }
+
         // Other SetInterface - materialize by iterating
         $list = [];
         foreach ($values as $value) {

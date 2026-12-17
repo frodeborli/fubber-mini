@@ -34,6 +34,18 @@ class ColumnMappedSet implements SetInterface, IteratorAggregate
         private string $targetColumn,
     ) {}
 
+    /** The wrapped set — lets a consumer that can do better than has() (a SQL subquery) reach it. */
+    public function getSource(): SetInterface
+    {
+        return $this->source;
+    }
+
+    /** The column of the wrapped set that this set exposes under the target name. */
+    public function getSourceColumn(): string
+    {
+        return $this->sourceColumn;
+    }
+
     public function getColumns(): array
     {
         $sourceCols = $this->source->getColumns();
