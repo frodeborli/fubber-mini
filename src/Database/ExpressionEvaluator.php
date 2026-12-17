@@ -110,14 +110,16 @@ class ExpressionEvaluator
             return $this->evaluateLiteral($node);
         }
 
-        // Bound placeholders - return the bound value directly
+        // Bound placeholders - converted to an SQL value, as PDODatabase does
+        // before binding (enums, Stringable, SqlValue, and an error for a
+        // query or table passed where a value belongs)
         if ($node instanceof PlaceholderNode) {
             if (!$node->isBound) {
                 throw new \RuntimeException(
                     'Cannot evaluate unbound placeholder. Params should be bound to AST before evaluation.'
                 );
             }
-            return $node->boundValue;
+            return \mini\sqlval($node->boundValue);
         }
 
         // Column references

@@ -11,6 +11,7 @@ use mini\Database\Model;
 use mini\Database\ModelInfo;
 use mini\Database\PDOService;
 use mini\Database\SqlValueHydrator;
+use mini\Database\ResultSetInterface;
 use mini\Database\SqlValue;
 use PDO;
 
@@ -214,6 +215,16 @@ function sqlval(mixed $value): string|int|float|bool|null
 {
     if ($value === null || is_scalar($value)) {
         return $value;
+    }
+
+    // A query or table is rows, not a value. Query is Stringable (it renders
+    // its SQL), so without this check it would bind as its own SQL text and
+    // `id IN (?)` would quietly match nothing.
+    if ($value instanceof ResultSetInterface || $value instanceof \mini\Table\Contracts\SetInterface) {
+        throw new \InvalidArgumentException(
+            'Cannot bind ' . get_debug_type($value) . ' as an SQL parameter: it is a set of rows, not a value. ' .
+            'Use ->in($column, $query) for a subquery, or write the subquery into the SQL.'
+        );
     }
 
     $converted = convert($value, 'sql-value');

@@ -4,6 +4,18 @@ Mini framework is in active internal development. We prioritize clean, simple co
 
 This log tracks breaking changes for reference when reviewing old code or conversations.
 
+## Database: a query bound as a parameter is an error (0.18.0, 2026-12-17)
+
+**BREAKING CHANGE** (for code that bound a query, or passed objects to VirtualDatabase parameters).
+`->where('id IN (?)', [$query])` returned no rows instead of failing: `Query` is Stringable (it renders its
+SQL), so on PDO the Stringable sql-value converter bound the query's SQL text as a string, and the
+VirtualDatabase compared against the object itself. `sqlval()` now throws `InvalidArgumentException` for any
+`ResultSetInterface` or `SetInterface` and points to `->in($column, $query)`. VirtualDatabase parameters now go
+through `sqlval()` as PDO parameters do, so a backed enum binds as its value, a `DateTimeInterface` as its
+string, and an object with no sql-value converter throws.
+
+Regression test: `tests/Database/QueryAsParameter.php`.
+
 ## Database: SQL writes to a model-registered table are validated (0.18.0, 2026-12-17)
 
 **BREAKING CHANGE** (for code that wrote invalid rows through SQL). INSERT and UPDATE on a table registered
